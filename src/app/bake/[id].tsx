@@ -1,6 +1,6 @@
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, KeyboardAvoidingView, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
@@ -36,6 +36,18 @@ export default function BakeScreen() {
   const now = useNow(1000);
   const [optionsOpen, setOptionsOpen] = useState(options === '1');
   const [open, setOpen] = useState<string | null>(null);
+  const { height } = useWindowDimensions();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const layout = useRef<{ timeline?: number; now?: number; done?: boolean }>({});
+
+  // Opening a bread scrolls to the Now bar, unless it is already in view near the top.
+  const scrollToNow = (part: { timeline?: number; now?: number }) => {
+    const l = Object.assign(layout.current, part);
+    if (l.done || l.timeline === undefined || l.now === undefined) return;
+    l.done = true;
+    const y = l.timeline + l.now;
+    if (options !== '1' && y > height * 0.5) requestAnimationFrame(() => scroll.current?.scrollTo({ y: y - height * 0.35, animated: false }));
+  };
 
   useEffect(() => {
     if (Platform.OS === 'android' && Platform.Version >= 33) {
@@ -75,6 +87,7 @@ export default function BakeScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }}>
       <ScrollView
+        ref={scroll}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingTop: insets.top + 14, paddingHorizontal: 20, paddingBottom: 28 }}
       >
@@ -113,7 +126,9 @@ export default function BakeScreen() {
 
         {cur ? null : <DoneBlock c={c} />}
 
-        <Timeline plan={plan} bake={bake} now={now} c={c} openId={open} setOpen={setOpen} update={update} toggleSkip={toggleSkip} />
+        <View onLayout={(e) => scrollToNow({ timeline: e.nativeEvent.layout.y })}>
+          <Timeline plan={plan} bake={bake} now={now} c={c} openId={open} setOpen={setOpen} update={update} toggleSkip={toggleSkip} onNowLayout={(y) => scrollToNow({ now: y })} />
+        </View>
 
         <Terms c={c} />
       </ScrollView>
@@ -147,7 +162,7 @@ function BackLink({ c }: { c: Colors }) {
  * with a pie that fills from the last logged step (or when the bread was made) to the
  * step's planned time, and the countdown. Overdue: "LATE", full pie, counting up with +.
  */
-function NowBar({ row, plan, bake, now, c }: { row: Row; plan: Plan; bake: Bake; now: number; c: Colors }) {
+function NowBar({ row, plan, bake, now, c, onLayoutY }: { row: Row; plan: Plan; bake: Bake; now: number; c: Colors; onLayoutY: (y: number) => void }) {
   const diff = (row.planned - now) / 1000;
   const late = diff < 0;
   const lastDone = plan.rows.slice(0, row.index).reverse().find((r) => r.status === 'done');
@@ -159,6 +174,7 @@ function NowBar({ row, plan, bake, now, c }: { row: Row; plan: Plan; bake: Bake;
   return (
     <View
       style={s.now}
+      onLayout={(e) => onLayoutY(e.nativeEvent.layout.y)}
       accessible
       accessibilityRole="timer"
       accessibilityLabel={late ? text + ' overdue for ' + row.step.name : text + ' until ' + row.step.name}
@@ -205,6 +221,7 @@ function Timeline({
   setOpen,
   update,
   toggleSkip,
+  onNowLayout,
 }: {
   plan: Plan;
   bake: Bake;
@@ -214,6 +231,7 @@ function Timeline({
   setOpen: (id: string | null) => void;
   update: (fn: (b: Bake) => Bake) => void;
   toggleSkip: (id: string) => void;
+  onNowLayout: (y: number) => void;
 }) {
   const out: React.ReactNode[] = [];
   const day0 = new Date(plan.rows[0].start);
@@ -222,6 +240,10 @@ function Timeline({
   let lastGroup: string | undefined;
   plan.rows.forEach((r, i) => {
     const d = Math.floor((r.start - day0.getTime()) / 86_400_000);
+    const nowBar = r.status === 'current' ? <NowBar key="now" row={r} plan={plan} bake={bake} now={now} c={c} onLayoutY={onNowLayout} /> : null;
+    // When the next step is on a later day, now belongs above that day's heading.
+    const nowFirst = d !== lastDay && Math.floor((now - day0.getTime()) / 86_400_000) < d;
+    if (nowBar && nowFirst) out.push(nowBar);
     if (d !== lastDay) {
       out.push(<SectionHead key={'d' + d} label={'Day ' + (d + 1)} note={weekdayDay(r.start)} style={{ marginTop: 26 }} />);
       lastDay = d;
@@ -240,9 +262,7 @@ function Timeline({
       );
     }
     lastGroup = g;
-    if (r.status === 'current') {
-      out.push(<NowBar key="now" row={r} plan={plan} bake={bake} now={now} c={c} />);
-    }
+    if (nowBar && !nowFirst) out.push(nowBar);
     out.push(
       <StepRow
         key={r.step.id}
@@ -395,7 +415,7 @@ function StepDetail({
       <Text style={[s.about, { color: c.ink }]}>{st.about}</Text>
       <View style={[s.meta, { backgroundColor: c.soft }]}>
         {st.typical ? (
-          <KV label="Typical" c={c}>
+          <KV label="Typical" text c={c}>
             <Text style={[s.kvVal, { color: c.ink }]}>{st.typical}</Text>
           </KV>
         ) : null}
@@ -406,7 +426,7 @@ function StepDetail({
         ) : null}
         {st.ferment && factor !== 1 ? <Mono>Scaled for {bake.temp} °C from {dur(base)}</Mono> : null}
         {r.ov ? (
-          <KV label="Overlap" c={c}>
+          <KV label="Overlap" text c={c}>
             <Text style={[s.kvVal, { color: c.ink }]}>Starts {dur(r.ov)} before the previous step ends</Text>
           </KV>
         ) : null}
@@ -448,10 +468,11 @@ function StepDetail({
   );
 }
 
-function KV({ label, sub, c, children }: { label: string; sub?: string; c: Colors; children: React.ReactNode }) {
+/** `text`: the value is text that can wrap, so the label keeps its full width. */
+function KV({ label, sub, text, c, children }: { label: string; sub?: string; text?: boolean; c: Colors; children: React.ReactNode }) {
   return (
     <View style={s.kv}>
-      <View style={{ flexShrink: 1 }}>
+      <View style={{ flexShrink: text ? 0 : 1 }}>
         <Text style={{ fontFamily: F.body, fontSize: 14, color: c.mut }}>{label}</Text>
         {sub ? <Text style={{ fontFamily: F.light, fontSize: 12, color: c.mut }}>{sub}</Text> : null}
       </View>
@@ -662,12 +683,12 @@ const s = StyleSheet.create({
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 },
   back: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   bell: { width: 44, height: 44, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
-  titleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: 18 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: 15 },
   // flex: 1, not flexShrink: Android measures this font too narrow, wraps the last word and clips it.
-  h1: { flex: 1, fontFamily: F.display, fontSize: 34, lineHeight: 36, letterSpacing: -0.85 },
-  plus: { width: 30, height: 30, marginBottom: 3, borderRadius: 15, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  h1: { flex: 1, fontFamily: F.display, fontSize: 34, lineHeight: 42, letterSpacing: -0.85 },
+  plus: { width: 30, height: 30, marginBottom: 6, borderRadius: 15, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   options: { marginTop: 18, gap: 18, paddingVertical: 16, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
-  done: { fontFamily: F.displayLight, fontSize: 48, lineHeight: 52, letterSpacing: -1.4, marginTop: 6 },
+  done: { fontFamily: F.displayLight, fontSize: 48, lineHeight: 59, letterSpacing: -1.4, marginTop: 3 },
   grp: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 16, paddingBottom: 4 },
   grpLabel: { fontFamily: F.medium, fontSize: 11, letterSpacing: 0.66 },
   now: { flexDirection: 'row', alignItems: 'center', paddingTop: 12, paddingBottom: 2 },

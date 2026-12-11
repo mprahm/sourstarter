@@ -255,11 +255,11 @@ const s = StyleSheet.create({
   icon: { width: 44, height: 44, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
   // Explicit size: with only aspectRatio, Android sizes the image from the 1200x900 source.
   hero: { marginHorizontal: -20, marginTop: 10 },
-  h1: { marginTop: 22, fontFamily: F.display, fontSize: 34, lineHeight: 36, letterSpacing: -0.85 },
+  h1: { marginTop: 19, fontFamily: F.display, fontSize: 34, lineHeight: 42, letterSpacing: -0.85 },
   filter: { marginTop: 18, borderRadius: 12, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   empty: { fontFamily: F.italic, fontSize: 14, lineHeight: 20, marginTop: 24 },
   live: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 14, paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth },
-  liveName: { fontFamily: F.display, fontSize: 22, lineHeight: 25, letterSpacing: -0.44 },
+  liveName: { fontFamily: F.display, fontSize: 22, lineHeight: 27, letterSpacing: -0.44 },
   note: { fontFamily: F.italic, fontSize: 13.5, lineHeight: 19 },
   item: { gap: 3, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   itemTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
