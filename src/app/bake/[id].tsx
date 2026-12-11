@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle } from 'react-native-svg';
 import {
   alarmsAvailable,
   alarmStatus,
@@ -110,7 +111,7 @@ export default function BakeScreen() {
           style={{ marginTop: 26 }}
         />
 
-        {cur ? <NextBlock row={cur} plan={plan} now={now} c={c} /> : <DoneBlock c={c} />}
+        {cur ? null : <DoneBlock c={c} />}
 
         <Timeline plan={plan} bake={bake} now={now} c={c} openId={open} setOpen={setOpen} update={update} toggleSkip={toggleSkip} />
 
@@ -141,23 +142,47 @@ function BackLink({ c }: { c: Colors }) {
   );
 }
 
-function NextBlock({ row, plan, now, c }: { row: Row; plan: Plan; now: number; c: Colors }) {
+/**
+ * The Now bar sits just above the current step: a thick line ending in an inverted pill
+ * with a pie that fills from the last logged step (or when the bread was made) to the
+ * step's planned time, and the countdown. Overdue: "LATE", full pie, counting up with +.
+ */
+function NowBar({ row, plan, bake, now, c }: { row: Row; plan: Plan; bake: Bake; now: number; c: Colors }) {
   const diff = (row.planned - now) / 1000;
-  const late = plan.started && diff < 0;
-  const head = !plan.started ? 'First step at ' + clock(row.planned) : late ? 'Due at ' + clock(row.planned) + ' · late' : 'Next at ' + clock(row.planned);
+  const late = diff < 0;
+  const lastDone = plan.rows.slice(0, row.index).reverse().find((r) => r.status === 'done');
+  const from = Math.min(lastDone ? lastDone.start : bake.createdAt, row.planned - 60_000);
+  const p = late ? 1 : Math.min(1, Math.max(0, (now - from) / (row.planned - from)));
+  const R = 5.5;
+  const C = 2 * Math.PI * R;
+  const text = (late ? '+' : '') + countdown(Math.abs(diff));
   return (
-    <View style={{ paddingTop: 18, paddingBottom: 4 }}>
-      <Mono style={{ fontSize: 10.5, letterSpacing: 0.84 }}>{head.toUpperCase()}</Mono>
-      <Text
-        accessibilityRole="timer"
-        accessibilityLabel={(late ? 'Time overdue for ' : 'Time left until ') + row.step.name}
-        style={[s.countdown, { color: c.ink }]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-      >
-        {(late ? '+' : '') + countdown(Math.abs(diff))}
-      </Text>
-      <Text style={[s.nextName, { color: c.ink }]}>{row.step.name}</Text>
+    <View
+      style={s.now}
+      accessible
+      accessibilityRole="timer"
+      accessibilityLabel={late ? text + ' overdue for ' + row.step.name : text + ' until ' + row.step.name}
+    >
+      <Mono style={[s.nowLabel, { color: c.ink }]}>{late ? 'LATE' : 'NOW'}</Mono>
+      <View style={[s.nowLine, { backgroundColor: c.ink }]} />
+      <View style={[s.pill, { backgroundColor: c.ink }]}>
+        <Svg width={18} height={18} viewBox="0 0 26 26">
+          <Circle cx={13} cy={13} r={11.5} fill="none" stroke={c.bg} strokeWidth={2} />
+          <Circle
+            cx={13}
+            cy={13}
+            r={R}
+            fill="none"
+            stroke={c.bg}
+            strokeWidth={R * 2}
+            strokeDasharray={[p * C, C]}
+            transform="rotate(-90 13 13)"
+          />
+        </Svg>
+        <Text style={[s.pillDigits, { color: c.bg }]} numberOfLines={1}>
+          {text}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -215,13 +240,8 @@ function Timeline({
       );
     }
     lastGroup = g;
-    if (plan.started && r.status === 'current' && !r.late) {
-      out.push(
-        <View key="now" style={s.now}>
-          <Mono style={{ color: c.ink, fontSize: 10.5, letterSpacing: 0.84 }}>NOW {clock(now)}</Mono>
-          <View style={{ flex: 1, height: 1, backgroundColor: c.ink }} />
-        </View>,
-      );
+    if (r.status === 'current') {
+      out.push(<NowBar key="now" row={r} plan={plan} bake={bake} now={now} c={c} />);
     }
     out.push(
       <StepRow
@@ -647,12 +667,15 @@ const s = StyleSheet.create({
   h1: { flex: 1, fontFamily: F.display, fontSize: 34, lineHeight: 36, letterSpacing: -0.85 },
   plus: { width: 30, height: 30, marginBottom: 3, borderRadius: 15, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   options: { marginTop: 18, gap: 18, paddingVertical: 16, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
-  countdown: { fontFamily: F.displayLight, fontSize: 84, lineHeight: 90, letterSpacing: -3.4, marginTop: 6, fontVariant: ['tabular-nums'] },
-  nextName: { fontFamily: F.semi, fontSize: 18, lineHeight: 23, marginTop: 4 },
   done: { fontFamily: F.displayLight, fontSize: 48, lineHeight: 52, letterSpacing: -1.4, marginTop: 6 },
   grp: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 16, paddingBottom: 4 },
   grpLabel: { fontFamily: F.medium, fontSize: 11, letterSpacing: 0.66 },
-  now: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 10 },
+  now: { flexDirection: 'row', alignItems: 'center', paddingTop: 12, paddingBottom: 2 },
+  nowLabel: { fontSize: 16, letterSpacing: 1.6, marginRight: 12 },
+  // Overlaps the pill slightly so the line runs into it.
+  nowLine: { flex: 1, height: 4, marginRight: -2, borderTopLeftRadius: 2, borderBottomLeftRadius: 2 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 5, paddingLeft: 7, paddingRight: 11, borderRadius: 999 },
+  pillDigits: { fontFamily: F.displaySemi, fontSize: 17, letterSpacing: -0.17, fontVariant: ['tabular-nums'] },
   row: { borderBottomWidth: StyleSheet.hairlineWidth },
   rowHead: { flexDirection: 'row', paddingVertical: 9, minHeight: 44 },
   t: { fontSize: 13, lineHeight: 20, fontVariant: ['tabular-nums'] },
