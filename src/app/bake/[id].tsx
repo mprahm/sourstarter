@@ -34,7 +34,7 @@ export default function BakeScreen() {
   const insets = useSafeAreaInsets();
   const now = useNow(1000);
   const [optionsOpen, setOptionsOpen] = useState(options === '1');
-  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     if (Platform.OS === 'android' && Platform.Version >= 33) {
@@ -55,8 +55,6 @@ export default function BakeScreen() {
   const cur = plan.rows[plan.cur];
   const update = (fn: (b: Bake) => Bake) => store.updateBake(bake.id, fn);
   const silent = store.data.silent;
-  // The current step is open until the baker opens or closes something.
-  const openId = open === undefined ? (cur?.step.id ?? null) : open;
 
   const toggleSkip = (stepId: string) => {
     if (cur?.step.id === stepId) stopRinging();
@@ -71,7 +69,6 @@ export default function BakeScreen() {
   const logNow = () => {
     if (!cur) return;
     store.logStep(bake.id, cur.step.id);
-    setOpen(plan.rows[plan.cur + 1]?.step.id ?? null);
   };
 
   return (
@@ -108,14 +105,14 @@ export default function BakeScreen() {
         {optionsOpen ? <Options bake={bake} plan={plan} c={c} onDone={() => setOptionsOpen(false)} /> : null}
 
         <SectionHead
-          label={'One loaf · ' + bake.temp + ' °C kitchen'}
+          label={bake.temp + ' °C kitchen'}
           note={'Ready ' + weekdayDay(plan.end, false).split(' ')[0] + ' ' + clock(plan.end)}
           style={{ marginTop: 26 }}
         />
 
         {cur ? <NextBlock row={cur} plan={plan} now={now} c={c} /> : <DoneBlock c={c} />}
 
-        <Timeline plan={plan} bake={bake} now={now} c={c} openId={openId} setOpen={setOpen} update={update} toggleSkip={toggleSkip} />
+        <Timeline plan={plan} bake={bake} now={now} c={c} openId={open} setOpen={setOpen} update={update} toggleSkip={toggleSkip} />
 
         <Terms c={c} />
       </ScrollView>
